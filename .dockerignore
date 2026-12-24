@@ -1,0 +1,10 @@
+*
+!requirements.txt
+!campusq/
+!campusq/*.py
+!model/
+!model/*
+!frontend/
+!frontend/*
+!run.py
+**/__pycache__/**
