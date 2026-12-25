@@ -4,6 +4,31 @@
 
 Campus Mithra is an independent hackathon project. All sample notices, dates, accounts and procedures are fictional.
 
+## Credentials
+
+### Render deployment
+
+When deploying with [render.yaml](render.yaml), copy the values of `DATABASE_URL` and `GEMINI_API_KEY` from the project’s local `.env` file into the corresponding private fields in Render. Keep the database URL exactly as stored, including any encoded characters such as `%40`.
+
+| Setting | Where to find it |
+| --- | --- |
+| `DATABASE_URL` | Local `.env` or the Supabase project’s PostgreSQL connection settings |
+| `GEMINI_API_KEY` | Local `.env` or Google AI Studio |
+| `SECRET_KEY` | Generated automatically by the Render Blueprint |
+
+### Supabase demo logins
+
+| Role | Campus Mithra email | Where it works |
+| --- | --- | --- |
+| E3 student | `demo.student@rguktrkv.ac.in` | Local `serve` and hosted mode using the same Supabase database |
+| CSE officer | `demo.cse@rguktrkv.ac.in` | Local `serve` only |
+| Examinations officer | `demo.examinations@rguktrkv.ac.in` | Local `serve` only |
+| Other officers | `demo.<department>@rguktrkv.ac.in` | Local `serve` only. Use the lowercase department name. |
+
+On the original setup computer, open `instance/README.md` for the demo passwords. Git ignores that file and `.env`. Keep both private. For a fresh deployment, create your own [accounts](#start-with-your-own-accounts-and-data).
+
+The offline SQLite demo uses separate passwords printed on first launch, even when the email address matches a Supabase account.
+
 ## Quick start
 
 Use **demo** to explore fictional data offline. Use **serve** for your configured database and Gemini. Both modes serve the web interface and API on the same port.
@@ -37,7 +62,7 @@ Open [Campus Mithra](http://127.0.0.1:5000). Keep the terminal open and save the
 | CSE officer | `demo.cse@rguktrkv.ac.in` | Edit the coding club notice |
 | Other department officers | `demo.<department>@rguktrkv.ac.in` | Replace the department with its lowercase name, such as `library` |
 
-The demo includes **15 notices, 15 officers, one student and one open question**. Try ?When does the CSE coding club meet?? or ?What are the Central Library timings?? Open a private browser window to use the staff account and student account side by side.
+The demo includes **15 notices, 15 officers, one student and one open question**. Try “When does the CSE coding club meet?” or “What are the Central Library timings?” Open a private browser window to use the staff account and student account side by side.
 
 If you lose a local password, stop the server and run the relevant command in the same PowerShell session. Password entry is hidden.
 
