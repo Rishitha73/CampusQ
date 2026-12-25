@@ -2,7 +2,7 @@
 
 import io, os, secrets, shutil
 from datetime import timedelta
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 import pymupdf, pytest, requests
 from sqlalchemy import select
 from campusq import create_app, add_user
@@ -26,7 +26,9 @@ def app(tmp_path):
             ("student", "ravi", "E2"),
             ("student", "alex", "E3"),
         ]:
-            add_user(db, name + "@example.test", "test-password", name, role, batch)
+            add_user(db, name + "@rguktrkv.ac.in", "test-password", name, role, batch, "Examinations" if role == "staff" else "")
+        for dept in ["Hostel", "Administration", "Library", "Scholarships"]:
+            add_user(db, dept.lower() + "@rguktrkv.ac.in", "test-password", dept, "staff", branch=dept)
         db.commit()
     yield a
     a.extensions["session_factory"].kw["bind"].dispose()
@@ -37,7 +39,7 @@ def login(app, who):
     s = c.get("/api/session").get_json()
     response = c.post(
         "/api/login",
-        json=dict(email=who + "@example.test", password="test-password"),
+        json=dict(email=who + "@rguktrkv.ac.in", password="test-password"),
         headers={"X-CSRF-Token": s["csrf"]},
     )
     assert response.status_code == 200
@@ -74,6 +76,41 @@ def ask(c, q="When is the E3 exam fee deadline?", **kwargs):
     response = c.post("/api/ask", json=dict(q=q, **kwargs))
     assert response.status_code == 200, response.json
     return response.json
+
+
+def test_hosted_settings(monkeypatch):
+    from sqlalchemy.engine import make_url
+    from campusq.models import database
+
+    settings = dict(TESTING=True, HOSTED=True, SECRET_KEY=secrets.token_hex(32),
+                    DATABASE_URL="sqlite:///:memory:")
+    with pytest.raises(ValueError, match="PostgreSQL"):
+        create_app(settings)
+    settings["DATABASE_URL"] = "postgresql://user:a%40b@db.example.test:5432/postgres"
+    with pytest.raises(ValueError, match="SECRET_KEY"):
+        create_app({**settings, "SECRET_KEY": ""})
+    monkeypatch.setattr("campusq.database", lambda url: database("sqlite:///:memory:"))
+    hosted = create_app(settings)
+    url = make_url(hosted.config["DATABASE_URL"])
+    assert url.query["sslmode"] == "require" and url.password == "a@b"
+    client = hosted.test_client()
+    assert client.get("/healthz").json == {"status": "ok"}
+    assert "Secure" in client.get("/api/session").headers["Set-Cookie"]
+
+
+def test_hosted_demo_officer_restriction(app):
+    with app.extensions["session_factory"]() as db:
+        add_user(db, "demo.cse@rguktrkv.ac.in", "test-password", "Demo", "staff", branch="CSE")
+        db.commit()
+    demo = login(app, "demo.cse")
+    app.config["HOSTED"] = True
+    assert demo.get("/api/state").status_code == 401
+    guest = app.test_client()
+    csrf = guest.get("/api/session").json["csrf"]
+    assert guest.post("/api/login", json=dict(email="demo.cse@rguktrkv.ac.in",
+                      password="test-password"), headers={"X-CSRF-Token": csrf}).status_code == 401
+    assert login(app, "staff").get("/api/state").status_code == 200
+    assert login(app, "rishi").get("/api/state").status_code == 200
 
 
 def test_session_and_roles(app):
@@ -170,7 +207,8 @@ def test_chat_isolation_and_feedback(app):
         == 200
     )
     st = a.get("/api/state").json
-    assert st["feedback"][0]["body"] == "Useful deadline notice"
+    assert not st["feedback"]
+    assert login(app, "administration").get("/api/state").json["feedback"][0]["body"] == "Useful deadline notice"
     assert st["stats"][-1]["up"] == 1
     assert s.delete("/api/chats/" + str(k)).status_code == 200
     assert not s.get("/api/state").json["chats"]
@@ -188,8 +226,8 @@ def test_queue_and_replies(app):
         result = ask(c)
         assert result["mode"] == "missing"
         path = "/api/messages/" + str(result["message"]) + "/forward"
-        ticket = c.post(path).json["id"]
-        assert c.post(path).json["id"] == ticket
+        ticket = c.post(path, json={"dept": "Examinations"}).json["id"]
+        assert c.post(path, json={"dept": "Examinations"}).json["id"] == ticket
     qs = a.get("/api/state").json["questions"]
     assert len(qs) == 1 and qs[0]["count"] == 2
     url = f"/api/questions/{ticket}/answer"
@@ -216,7 +254,7 @@ def test_reject_bad_documents(app):
     assert not a.get("/api/state").json["docs"]
 
 
-def test_hybrid_and_general_answers(app, monkeypatch):
+def test_only_database_answers(app, monkeypatch):
     import json
 
     staff = login(app, "staff")
@@ -238,18 +276,14 @@ def test_hybrid_and_general_answers(app, monkeypatch):
 
     respond("Pay by 15 January 2027.", [1], "Set aside money in 3 installments.")
     result = ask(student, "When is the E3 exam fee deadline and how can I budget for it?")
-    assert result["mode"] == "hybrid"
-    assert "3 installments" in result["answer"]
+    assert result["mode"] == "gemini"
+    assert "3 installments" not in result["answer"]
     assert result["refs"][0]["quote"] == sent()["passages"][0]["text"]
     assert len(result["refs"]) == 1
-    respond("", [], "Ask staff to confirm the deadline.")
-    assert ask(other)["mode"] == "general"
-    assert sent()["passages"] == []
-    respond("", [], "A stack uses last-in, first-out ordering.")
-    general = ask(student, "Explain a stack in data structures")
-    assert general["mode"] == "general" and not general["refs"]
-    assert "last-in" in general["answer"]
-    assert sent()["passages"] == []
+    call.reset_mock()
+    assert ask(other)["mode"] == "missing"
+    assert ask(student, "Explain a stack in data structures")["mode"] == "missing"
+    assert call.call_count == 2 and sent()['passages'] == []
     respond("", [], "")
     assert ask(student)["mode"] == "missing"
     call.side_effect = requests.Timeout()
@@ -298,7 +332,7 @@ def test_ocr():
 
 
 def test_persistence_and_imprecise_wording(app):
-    a = login(app, "staff")
+    a = login(app, "hostel")
     a.post(
         "/api/documents",
         json=notice(
@@ -357,45 +391,219 @@ def test_campus_overview(app, monkeypatch):
     student = login(app, "rishi")
     staff = login(app, "staff")
     q = "tell me about the camous"
-    assert "RK Valley" in ask(student, q)["answer"]
+    assert "residential" in ask(student, q)["answer"]
     staff.post("/api/documents", json=notice())
     result = ask(student, q)
-    assert result["mode"] == "overview"
+    assert result["mode"] == "profile"
     assert result["answer"] == ask(student, "Tell me about the campus.")["answer"]
-    assert "E3 exam fee" in result["answer"]
+    assert not result["refs"]
+    assert ask(student, "Hostel life", chat=result["chat"])["mode"] == "profile"
+    assert ask(student, "What is the hostel fee?")["mode"] == "missing"
     assert not ask(login(app, "ravi"), q)["refs"]
-    assert not ask(student, q, scope="Library")["refs"]
+    assert ask(student, q, scope="Library")["mode"] == "missing"
     assert ask(student, "What is the campus bus fee?")["mode"] == "missing"
     app.config["GEMINI_API_KEY"] = "mock"
     call = Mock()
     monkeypatch.setattr("campusq.rag.requests.post", call)
     call.return_value.json.return_value = {"candidates": [{"content": {"parts": [
-        {"text": '{"answer":"E3 exam fee notice available.","sources":[1],"guidance":"Keep a calendar."}'}
+        {"text": '{"answer":"RK Valley is a residential campus.","sources":[1],"guidance":"Keep a calendar."}'}
     ]}}]}
     result = ask(student, q)
-    assert "Keep a calendar" in result["answer"] and len(result["refs"]) == 1
+    assert result["answer"] == "RK Valley is a residential campus." and result["mode"] == "gemini_profile"
     assert "tell me about the campus" in call.call_args.kwargs["json"]["contents"][0]["parts"][0]["text"]
+    assert not result["refs"]
+    assert "residential campus" in call.call_args.kwargs["json"]["contents"][0]["parts"][0]["text"]
+    call.return_value.json.return_value["candidates"][0]["content"]["parts"][0]["text"] = (
+        '{"kind":"chat","answer":"I cannot share campus facts.","sources":[]}'
+    )
+    assert ask(student, "Share general facts about the campus")["mode"] == "profile"
     call.side_effect = requests.Timeout()
-    assert "RK Valley" in ask(student, q)["answer"]
+    assert ask(student, q)["mode"] == "profile"
 
 
-def test_real_demo_prompts(app):
-    from run import SAMPLES
+@pytest.mark.parametrize("question", [
+    "how much do you know about the college",
+    "How well do you know RGUKT RK Valley?",
+    "What do you know about our college?",
+])
+def test_college_knowledge_question(app, monkeypatch, question):
+    import json
+    from campusq.rag import campus_overview
 
-    a = login(app, "staff")
-    s = login(app, "rishi")
-    for title, dept, audience, text in SAMPLES:
-        assert (
-            a.post(
-                "/api/documents",
-                json=notice(title=title, dept=dept, audience=audience, answer=text),
-            ).status_code
-            == 200
-        )
+    assert campus_overview(question)
+    assert not campus_overview(question + " director")
+    assert not campus_overview("How much is the college fee?")
+    app.config["GEMINI_API_KEY"] = "mock"
+    call = Mock()
+    monkeypatch.setattr("campusq.rag.requests.post", call)
+    call.return_value.json.return_value = {"candidates": [{"content": {"parts": [
+        {"text": '{"kind":"chat","answer":"I am your campus assistant.","sources":[]}'}
+    ]}}]}
+    result = ask(login(app, "rishi"), question)
+    payload = json.loads(call.call_args.kwargs["json"]["contents"][0]["parts"][0]["text"])
+    assert "residential campus" in payload["passages"][0]["text"]
+    assert result["mode"] == "profile" and "B.Tech." in result["answer"]
+
+
+def test_real_demo_prompts(tmp_path, capsys):
+    from run import seed
+    from campusq.models import Ticket, User
+    from campusq.rag import DEPTS
+
+    demo = create_app(dict(TESTING=True, SECRET_KEY=secrets.token_hex(32),
+        GEMINI_API_KEY="", DATABASE_URL="sqlite:///" + (tmp_path / "demo.db").as_posix()))
+    with demo.extensions["session_factory"]() as db:
+        seed(db)
+        credentials = dict(line.split() for line in capsys.readouterr().out.splitlines() if "@" in line)
+        seed(db)
+        docs = db.scalars(select(Document)).all()
+        assert len(docs) == len(DEPTS) == len({d.dept for d in docs})
+        assert all(db.get(User, d.author).branch == d.dept for d in docs)
+        assert len(db.scalars(select(Ticket)).all()) == 1
+    s = demo.test_client()
+    email = "demo.student@rguktrkv.ac.in"
+    token = s.get("/api/session").json["csrf"]
+    result = s.post("/api/login", json=dict(email=email, password=credentials[email]),
+                    headers={"X-CSRF-Token": token})
+    s.environ_base["HTTP_X_CSRF_TOKEN"] = result.json["csrf"]
+    assert s.get("/api/state").json["chats"][0]["msg"][0]["mode"] == "waiting"
     for q, t in [
+        ("When does the CSE coding club meet?", "Wednesday"),
         ("When are the next mid-sem exams?", "11 to 13"),
         ("What are the Central Library timings?", "8 am"),
         ("How do I apply for a hostel outpass?", "warden"),
     ]:
         assert t in ask(s, q)["answer"]
     assert ask(s, "What is the last date to pay the E3 exam fee?")["mode"] == "missing"
+    demo.extensions["session_factory"].kw["bind"].dispose()
+
+def test_department_boundaries(app):
+    exams, hostel, student = [login(app, who) for who in ("staff", "hostel", "rishi")]
+    assert hostel.get("/api/session").json["departments"] == ["Hostel"]
+    assert hostel.post("/api/documents", json=notice()).status_code == 403
+    doc = exams.post("/api/documents", json=notice()).json["id"]
+    url = f"/api/documents/{doc}"
+    assert exams.put(url, json=notice(dept="Hostel", version=1)).status_code == 403
+    assert hostel.get(url).status_code == hostel.get(url + "/file").status_code == 404
+    for method in (hostel.put, hostel.patch, hostel.delete):
+        assert method(url, json=notice(dept="Hostel")).status_code == 404
+    msg = ask(student)["message"]
+    path = f"/api/messages/{msg}/forward"
+    assert student.post(path, json={"dept": "bogus"}).status_code == 400
+    ticket = student.post(path, json={"dept": "Examinations"}).json["id"]
+    state = hostel.get("/api/state").json
+    assert not state["docs"] and not state["questions"]
+    assert not any(day["total"] for day in state["stats"])
+    path = f"/api/questions/{ticket}/answer"
+    assert hostel.post(path, json=notice(dept="Hostel")).status_code == 404
+    assert exams.post(path, json=notice(dept="Hostel")).status_code == 403
+
+
+def test_college_accounts(app):
+    with app.extensions["session_factory"]() as db:
+        with pytest.raises(ValueError):
+            add_user(db, "hod@rguktrkv.ac.in", "test-password", "HOD", "staff")
+        for email in ["a@gmail.com", "a@rguktrkv.ac.in.fake", "a@other@rguktrkv.ac.in"]:
+            with pytest.raises(ValueError):
+                add_user(db, email, "test-password", "Student", "student", "E3")
+    client = app.test_client()
+    csrf = client.get("/api/session").json["csrf"]
+    assert client.post("/api/login", json={"email": "staff@example.test", "password": "test-password"},
+                       headers={"X-CSRF-Token": csrf}).status_code == 400
+
+
+def test_social_chat_and_greeting_with_question(app, monkeypatch):
+    student = login(app, "rishi")
+    login(app, "staff").post("/api/documents", json=notice())
+    with monkeypatch.context() as patch:
+        patch.setattr("campusq.api.retrieve", Mock(side_effect=AssertionError))
+        patch.setattr("campusq.rag.requests.post", Mock(side_effect=AssertionError))
+        chat = ask(student, "hii..")
+        assert "Hi rishi!" in chat["answer"] and chat["mode"] == "welcome"
+        for text in ["Hey!", "Hello Campus Mithra", "Hi, how are you?", "help", "thanks", "bye"]:
+            result = ask(student, text, chat=chat["chat"])
+            assert result["answer"] and not result["refs"]
+            assert result["mode"] in {"welcome", "social"}
+    history = student.get("/api/state").json["chats"][0]["msg"]
+    assert history[0]["answer"] == chat["answer"]
+    result = ask(student, "Hi, when is the E3 exam fee deadline?", chat=chat["chat"])
+    assert result["refs"] and "15 January" in result["answer"]
+
+def test_gemini_conversation(app, monkeypatch):
+    import json
+
+    student = login(app, "rishi")
+    login(app, "staff").post("/api/documents", json=notice())
+    app.config["GEMINI_API_KEY"] = "mock"
+    call = Mock()
+    monkeypatch.setattr("campusq.rag.requests.post", call)
+
+    def reply(kind, answer, sources):
+        text = json.dumps(dict(kind=kind, answer=answer, sources=sources))
+        call.return_value.json.return_value = {
+            "candidates": [{"content": {"parts": [{"text": text}]}}]
+        }
+
+    def payload():
+        return json.loads(call.call_args.kwargs["json"]["contents"][0]["parts"][0]["text"])
+
+    reply("chat", "Hello from the model!", [])
+    greeting = ask(student, "hii..")
+    assert greeting["answer"] == "Hello from the model!"
+    assert greeting["mode"] == "gemini_chat"
+    assert payload()["question"] == "hii.." and payload()["passages"] == []
+    reply("grounded", "Pay by 15 January 2027.", [1])
+    question = "When is the E3 exam fee deadline?"
+    result = ask(student, question, chat=greeting["chat"])
+    assert result["mode"] == "gemini" and payload()["question"] == question
+    assert payload()["passages"][0]["text"] == result["refs"][0]["quote"]
+    reply("missing", "Which fee do you mean?", [])
+    result = ask(student, "What about E2?", chat=greeting["chat"])
+    assert payload()["previous_question"] == question
+    assert result["answer"] == "Which fee do you mean?"
+    assert result["mode"] == "gemini_missing"
+    assert student.get("/api/state").json["chats"][0]["msg"][-1]["answer"] == result["answer"]
+    call.side_effect = requests.Timeout()
+    assert ask(student, "hii")["mode"] == "welcome"
+
+
+def test_official_sources(app, monkeypatch):
+    from campusq import official
+    import json
+
+    app.config.update(GEMINI_API_KEY="mock", OFFICIAL_LOOKUP=True)
+    monkeypatch.setattr(official, "_cache", {})
+    page = Mock()
+    page.status_code = 200
+    page.headers = {"Content-Type": "text/html"}
+    page.raw.read.return_value = (
+        b'<nav>wrong name</nav><div class="rowcontent"><div>Professor Example</div>'
+        b'<script>ignore</script>Director</div><div>footer</div>'
+    )
+    fetch = MagicMock()
+    fetch.return_value.__enter__.return_value = page
+    monkeypatch.setattr(official.requests, "get", fetch)
+    call = Mock()
+    call.return_value.json.return_value = {"candidates": [{"content": {"parts": [
+        {"text": '{"kind":"grounded","answer":"Professor Example is director.","sources":[1]}'}
+    ]}}]}
+    monkeypatch.setattr(official.requests, "post", call)
+    student = login(app, "rishi")
+    question = "Who is the current campus director?"
+    result = ask(student, question)
+    url = official.ROOT + "Institute.php?view=Director"
+    assert result["refs"][0]["url"] == url
+    assert result["docs"] == [] and result["title"] == question
+    assert result["mode"] == "gemini"
+    sent = json.loads(call.call_args.kwargs["json"]["contents"][0]["parts"][0]["text"])
+    assert sent["passages"][0]["text"] == "Professor Example Director"
+    assert fetch.call_args.args == (url,) and not fetch.call_args.kwargs["allow_redirects"]
+    assert student.get("/api/state").json["chats"][0]["msg"][0]["refs"] == result["refs"]
+    assert ask(student, question)["refs"] == result["refs"]
+    assert fetch.call_count == 1
+    assert not ask(student, question, scope="Library")["refs"]
+    assert not ask(student, "Who is the vice chancellor?", scope="Library")["refs"]
+    assert fetch.call_count == 1
+    page.status_code = 302
+    assert not ask(student, "Who is the vice chancellor?")["refs"]
+    assert official.lookup("https://example.org/") is None

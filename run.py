@@ -4,11 +4,11 @@ import argparse
 import getpass
 import os
 import secrets
-from sqlalchemy import select, func
+from sqlalchemy import select
 from werkzeug.security import generate_password_hash
 from campusq import create_app, add_user
-from campusq.models import User, Document
-from campusq.rag import BATCHES, build_index
+from campusq.models import User, Document, Chat, Message, Ticket, Follower
+from campusq.rag import BATCHES, DEPTS, build_index
 
 SAMPLES = [
     (
@@ -35,35 +35,103 @@ SAMPLES = [
         "All students",
         "Submit your income certificate, previous semester marks memo and bonafide certificate at the scholarship desk. Bring the originals for verification.",
     ),
+    (
+        "Course registration help desk", "Academics", "All students",
+        "For course registration corrections, bring your timetable and college ID to the Academic Block, room 104, between 2 pm and 4 pm on weekdays.",
+    ),
+    (
+        "Mock interview registration", "Placements", "E3 students",
+        "E3 students can register for mock interviews at the placement office by 8 January 2027. Bring a one-page resume and select a technical or HR interview.",
+    ),
+    (
+        "Replacement ID card", "Administration", "All students",
+        "To replace a lost ID card, submit a signed application and a passport-size photo at the administration counter. Collect the new card after three working days.",
+    ),
+    (
+        "CSE coding club workshop", "CSE", "All students",
+        "The CSE coding club meets every Wednesday at 5 pm in Computer Lab 2. Bring a laptop with Python installed. Beginners are welcome.",
+    ),
+    (
+        "ECE robotics showcase", "ECE", "All students",
+        "The robotics showcase starts at 10 am on 20 January 2027 in the ECE seminar hall. Teams can demonstrate a working prototype or a simulation.",
+    ),
+    (
+        "EEE solar project orientation", "EEE", "All students",
+        "The solar project orientation is on 18 January 2027 at 3 pm in the EEE seminar hall. Sign up at the department office in teams of three.",
+    ),
+    (
+        "Civil surveying kit collection", "Civil", "E3 students",
+        "E3 Civil students can collect surveying kits from the survey lab on Monday from 9 am to 11 am. One representative per team should bring the team list.",
+    ),
+    (
+        "Mechanical CAD practice", "Mechanical", "All students",
+        "The Mechanical CAD lab is open for supervised practice on Fridays from 4 pm to 6 pm. Reserve a workstation with the lab assistant.",
+    ),
+    (
+        "Chemical Engineering poster session", "Chemical", "All students",
+        "Submit an abstract of up to 200 words to the Chemical Engineering office by 12 January 2027 for the poster session on sustainable processes.",
+    ),
+    (
+        "MME microscopy demonstration", "MME", "All students",
+        "The MME microscopy demonstration starts at 2 pm on 21 January 2027 in the materials lab. Register at the MME office before the session.",
+    ),
+    (
+        "Student photography walk", "Other", "All students",
+        "The photography club meets at the auditorium entrance every Saturday at 7 am for a campus walk. A phone camera is sufficient.",
+    ),
 ]
 
 
 def seed(db):
-    if db.scalar(select(func.count(User.id))):
+    existing = set(db.scalars(select(User.email)))
+    legacy = {"staff@example.test", "student@example.test"}
+    staff_email = "demo.staff@rguktrkv.ac.in"
+    student_email = "demo.student@rguktrkv.ac.in"
+    if existing and existing not in (legacy, {staff_email, student_email},
+                                     legacy | {staff_email, student_email}):
         print("Database already initialized. Existing users and sources are unchanged.")
         return
-    passwords = [secrets.token_urlsafe(11) for _ in range(2)]
-    staff = add_user(db, "staff@example.test", passwords[0], "Academic Cell", "staff")
-    add_user(db, "student@example.test", passwords[1], "Rishi", "student", "E3", "CSE")
+
+    credentials = []
+    def demo_user(email, name, role, batch="", branch=""):
+        if email in existing:
+            return db.scalar(select(User).where(User.email == email))
+        password = secrets.token_urlsafe(11)
+        credentials.append((email, password))
+        return add_user(db, email, password, name, role, batch, branch)
+
+    student = demo_user(student_email, "Ananya", "student", "E3", "CSE")
+    authors = {}
+    for dept in DEPTS:
+        email = staff_email if dept == "Examinations" else f"demo.{dept.lower()}@rguktrkv.ac.in"
+        authors[dept] = demo_user(email, f"{dept} Office", "staff", branch=dept)
+
+    titles = set(db.scalars(select(Document.title)))
     for title, dept, audience, body in SAMPLES:
-        d = Document(
-            title="[Sample] " + title,
-            dept=dept,
-            audience=audience,
-            kind="Notice",
-            content=body,
-            author=staff.id,
+        if "[Sample] " + title in titles:
+            continue
+        doc = Document(
+            title="[Sample] " + title, dept=dept, audience=audience,
+            kind="Notice", content=body, author=authors[dept].id,
         )
-        db.add(d)
+        db.add(doc)
         db.flush()
-        chunks = build_index(title, [(1, body)])
-        for c in chunks:
-            c.doc = d.id
-        db.add_all(chunks)
+        for chunk in build_index(title, [(1, body)]):
+            chunk.doc = doc.id
+            db.add(chunk)
+
+    question = "Where can I collect a replacement hall ticket?"
+    ticket = Ticket(question=question, dept="Examinations", audience="E3 students")
+    chat = Chat(owner=student.id, title=question)
+    db.add_all([ticket, chat])
+    db.flush()
+    db.add(Follower(ticket=ticket.id, owner=student.id))
+    db.add(Message(chat=chat.id, question=question, scope=ticket.dept,
+                   mode="waiting", ticket=ticket.id, refs=[]))
     db.commit()
-    print("\nLOCAL DEMO ONLY. Save these generated credentials. They are shown once.")
-    print("Staff    staff@example.test     " + passwords[0])
-    print("Student  student@example.test   " + passwords[1] + "\n")
+    print("\nLOCAL DEMO ONLY. Save these new passwords. They are shown once.")
+    for email, password in credentials:
+        print(f"{email:42} {password}")
 
 
 def main():
@@ -78,9 +146,15 @@ def main():
     user.add_argument("--name", required=True)
     user.add_argument("--batch", choices=BATCHES, default="")
     user.add_argument("--branch", default="")
+    user.add_argument("--department", choices=DEPTS, help="Required for officers and HODs")
     reset = sub.add_parser("reset-password")
     reset.add_argument("email")
     args = parser.parse_args()
+    if args.command == "create-user":
+        if args.role == "staff" and (not args.department or args.branch):
+            parser.error("Staff need --department instead of --branch.")
+        if args.role == "student" and args.department:
+            parser.error("Use --branch for students.")
     app = create_app()
     host = os.getenv("HOST", "127.0.0.1")
     port = int(os.getenv("PORT", "5000"))
@@ -109,7 +183,7 @@ def main():
                         args.name,
                         args.role,
                         args.batch,
-                        args.branch,
+                        args.department or args.branch,
                     )
                 except ValueError as ex:
                     raise SystemExit(str(ex))
@@ -126,7 +200,7 @@ def main():
             return
     from waitress import serve
 
-    print(f"CampusQ is running at http://{host}:{port}  (Ctrl+C to stop)", flush=True)
+    print(f"Campus Mithra is running at http://{host}:{port}  (Ctrl+C to stop)", flush=True)
     serve(
         app,
         host=host,

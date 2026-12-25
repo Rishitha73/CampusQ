@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
-    <title>CampusQ | RGUKT RK Valley</title>
+    <title>Campus Mithra | RGUKT RK Valley</title>
     <meta
       name="description"
       content="A campus question desk for RGUKT RK Valley. Search notices, review sources and ask the campus office."
@@ -17,10 +17,16 @@
     <script src="campus.js" defer></script>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <div class="startup" role="status" aria-label="Opening Campus Mithra">
+        <img src="rgukt.png" alt="" width="46">
+        <strong>Campus <span>Mithra</span></strong>
+        <div class="progress-track"></div>
+      </div>
+    </div>
     <div id="popup"></div>
     <dialog id="dialog"></dialog>
-    <div id="loading" role="status" hidden></div>
+    <div id="loading" role="status" hidden><span class="spinner"></span><span></span></div>
     <div id="toast" role="status"></div>
   </body>
 </html>
