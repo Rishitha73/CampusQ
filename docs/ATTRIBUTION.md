@@ -1,6 +1,6 @@
 # Assets and dependencies
 
-CampusQ is an independent hackathon project. It does not claim endorsement by the university.
+Campus Mithra is an independent hackathon project. It does not claim endorsement by the university.
 
 - [RGUKT RK Valley logo](https://www.rguktrkv.ac.in/images/Logonew.png) is included as the campus identifier. The university retains its branding rights.
 - The maroon illustration was generated for this project using an [RGUKT campus gallery](https://rgukt.in/gallery/6364d3f0f495b6ab9dcf8d3b5c6e0b01/) photograph as a visual reference. The sign was changed to RGUKT for this interface.

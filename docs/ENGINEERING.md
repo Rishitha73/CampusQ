@@ -1,4 +1,4 @@
-# CampusQ engineering notes
+# Campus Mithra engineering notes
 
 ## Source map
 
@@ -7,6 +7,7 @@
 | `run.py` | CLI, demo fixtures, account administration and Waitress |
 | `campusq/__init__.py` | Configuration, authentication, per-request DB session, CSRF checks and static routes |
 | `campusq/models.py` | Relational schema and SQLite or PostgreSQL connections |
+| `campusq/official.py` | Fixed RK Valley page URLs, cached HTML extraction and public citations |
 | `campusq/api.py` | Staff and student APIs, version checks, question queue, reporting and feedback |
 | `campusq/pdf_worker.py` | PDF extraction in a bounded subprocess with optional Tesseract |
 | `campusq/rag.py` | Passage creation, MiniLM inference, ranking, citation checks and Gemini |
@@ -34,7 +35,7 @@ All endpoints below start with `/api`. The frontend fetches `GET /session` first
 | GET | `/session` | Any | User or null, token, date, departments and generation mode |
 | POST | `/login` | Any | `email`, `password` |
 | POST | `/logout` | Signed in | Clears the session |
-| GET | `/state` | Signed in | Role-filtered documents, user history or staff queue and analytics |
+| GET | `/state` | Signed in | Student-visible documents and history or department-scoped staff documents, queue and analytics |
 | GET | `/documents/{id}` | Authorized | Metadata, text and indexed passages |
 | GET | `/documents/{id}/file` | Authorized | Inline original PDF |
 | POST | `/documents` | Staff | `title`, `dept`, `audience`, `answer`, optional `expiry`, optional `file` |
@@ -45,7 +46,7 @@ All endpoints below start with `/api`. The frontend fetches `GET /session` first
 | POST | `/ask` | Student | `q`, optional `chat`, `scope` and `doc`. Returns `answer`, `refs`, `mode` and chat/message IDs |
 | DELETE | `/chats/{id}` | Student owner | Deletes the conversation and messages |
 | POST | `/messages/{id}/rate` | Student owner | `rating` of `up`, `down` or an empty string |
-| POST | `/messages/{id}/forward` | Student owner | Adds the question to the staff queue |
+| POST | `/messages/{id}/forward` | Student owner | Requires a listed department in `dept` and routes to its staff queue |
 | POST | `/questions/{id}/answer` | Staff | A text FAQ using publication fields |
 | POST | `/notifications/read` | Student | Records last read time |
 | POST | `/feedback` | Signed in | `body` up to 2,000 characters |
@@ -55,18 +56,3 @@ All endpoints below start with `/api`. The frontend fetches `GET /session` first
 The delivered suite covers login boundaries, role enforcement, CSRF, PDF extraction with real file bytes, page-level citations, replacement, bookmarks, expiry, access restrictions, version conflicts, private chat isolation, ratings, duplicate referrals, staff answers, OCR, persistence, source filtering and mocked Gemini failure handling. The local PostgreSQL run used disposable test databases with pgvector. No external Supabase project or live Gemini key was used.
 
 The demo uses generated account passwords on first launch and a secret under the local data directory. Never put that directory, the database or `.env` into version control. For production, use a managed secret and rotate it if exposed. Password resets invalidate existing sessions by increasing the account revision. The request limiter is per server process. Larger deployments need central rate limits, bounded job workers for OCR, pagination and a retrieval benchmark. PostgreSQL currently computes exact vector scores over the authorized corpus.
-
-## Optional Docker setup
-
-The Dockerfile provides an alternative for a team running Docker. Use a separate persistent volume. The following starts a clean app with no sample accounts. The image includes the English Tesseract package.
-
-```sh
-docker build -t campusq .
-docker volume create campusq-data
-docker run --rm -it -v campusq-data:/data campusq python run.py create-user staff office@example.org --name "Academic Office"
-docker run --rm -it -v campusq-data:/data campusq python run.py create-user student student@example.org --name "Student One" --batch E3 --branch CSE
-docker run --rm -p 127.0.0.1:5000:5000 -v campusq-data:/data campusq
-```
-
-Use the same database and secret settings on every container command. If supplying an environment file, set `HOST=0.0.0.0` inside the container while keeping the published host port bound to localhost. The Python path was tested directly. The Dockerfile is supplied for convenience and has not been built in the development environment.
-

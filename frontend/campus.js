@@ -47,7 +47,7 @@ let route = "",
   from = "notices",
   menuButton = null;
 const brand = () =>
-  `<a class="brand" href="#${staff ? "dashboard" : "home"}"><img src="rgukt.png" alt="RGUKT"><span><span class="brandname">Campus<span>Q</span></span><small>RGUKT RK Valley</small></span></a>`;
+  `<a class="brand" href="#${staff ? "dashboard" : "home"}"><img src="rgukt.png" alt="RGUKT"><span><span class="brandname">Campus <span>Mithra</span></span><small>RGUKT RK Valley</small></span></a>`;
 function navitem(target, label, i, active = false, n = 0) {
   return action(
     "go:" + target,
@@ -60,12 +60,12 @@ function rail() {
   const recent = db.chats
     .slice(0, 4)
     .map((c) =>
-      action(
+      `<div class="recent-row">${action(
         "go:chat/" + c.id,
         `<span class="clip">${esc(c.title)}</span>`,
         "message-square",
         "recent" + (route === "chat" && id == c.id ? " active" : ""),
-      ),
+      )}${icon("delete:" + c.id, "trash-2", "Delete chat", "xs")}</div>`,
     )
     .join("");
   return `<aside class="rail" aria-label="Navigation"><div class="bar">${brand()}${icon("side", "x", "Close navigation", "mini")}</div>
@@ -81,7 +81,7 @@ const page = (content, cl = "") => `<div class="page ${cl}">${content}</div>`;
 const empty = (i, t, s) =>
   `<div class="empty">${tile(i)}<h3>${t}</h3><p>${s}</p></div>`;
 function compose(chat = false) {
-  return `<form id="ask" class="composer"><textarea id="askbox" rows="1" aria-label="Question for CampusQ" maxlength="500" placeholder="${chat ? "Ask a follow-up question…" : "Ask a question about campus…"}"></textarea><div class="sendrow">${action("sources", `<span id="scope">${scope}</span>${ic("chevron-down")}`, "book-open", "sourcebtn")}<button type="submit" class="send" aria-label="Send question">${ic("send")}</button></div></form>`;
+  return `<form id="ask" class="composer"><textarea id="askbox" rows="1" aria-label="Question for Campus Mithra" maxlength="500" placeholder="${chat ? "Ask a follow-up question…" : "Ask a question about campus…"}"></textarea><div class="sendrow">${action("sources", `<span id="scope">${scope}</span>${ic("chevron-down")}`, "book-open", "sourcebtn")}<button type="submit" class="send" aria-label="Send question">${ic("send")}</button></div></form>`;
 }
 function home() {
   return `<section class="welcome"><div class="home-core"><img src="library.png" class="hero" alt="RGUKT RK Valley"><h1 class="greeting">Hello, <em>${esc(user.name.split(" ")[0])}</em></h1><p class="greet-sub">What would you like to know about campus?</p>${compose()}<div class="suggestions">${prompts.map(([i, q], j) => action("ask:" + j, "<span>" + q + "</span>", i, "hint")).join("")}</div></div>${footnote()}</section>`;
@@ -106,7 +106,7 @@ let db = {},
   requestKey = 0,
   sourcePage = null;
 const footnote = () =>
-  `<div class="note">${generation === "gemini" ? "Check campus facts against the cited notices. General AI guidance may be inaccurate." : "Answers use passages from campus notices. Check the cited source."}</div>`;
+  `<div class="note">${generation === "gemini" ? "Gemini receives your messages and matching notices or official pages. Check cited sources." : "Answers use passages from campus notices. Check the cited source."}</div>`;
 const initials = () =>
   esc(
     user.name
@@ -120,41 +120,46 @@ const initials = () =>
 const identity = () =>
   esc(
     staff
-      ? "Staff member"
+      ? user.branch + " staff"
       : [user.batch, user.branch].filter(Boolean).join(" · "),
   );
 const topbar = () =>
-  `<header class="top"><div class="group">${icon("side", "panel-left", "Toggle navigation", "desk")}${icon("side", "menu", "Open navigation", "mini")}<span class="hr desk"></span><img class="mini minilogo" src="rgukt.png" alt="RGUKT"><strong class="role">${staff ? "Staff portal" : "Student portal"}</strong></div><div class="group">${icon("refresh", "refresh-ccw", "Refresh")}${icon(staff ? "go:questions" : "go:notifications", "bell", "Notifications", (staff ? questionCount() : !db.seen) ? "unread" : "")}${icon("logout", "log-out", "Sign out")}</div></header>`;
+  `<header class="top"><div class="group">${icon("side", "panel-left", "Toggle navigation", "desk")}${icon("side", "menu", "Open navigation", "mini")}<span class="hr desk"></span><img class="mini minilogo" src="rgukt.png" alt="RGUKT"><strong class="role">${staff ? "Staff portal" : "Student portal"}</strong></div><div class="group">${route === "chat" && findChat(id) ? icon("delete:" + id, "trash-2", "Delete chat") : ""}${icon("refresh", "refresh-ccw", "Refresh")}${icon(staff ? "go:questions" : "go:notifications", "bell", "Notifications", (staff ? questionCount() : !db.seen) ? "unread" : "")}${icon("logout", "log-out", "Sign out")}</div></header>`;
 function source(ref) {
+  if (ref.url?.startsWith("https://www.rguktrkv.ac.in/")) {
+    return `<a class="citation group" target="_blank" rel="noopener noreferrer" href="${esc(ref.url)}">${tile("book-open", "small-icon")}<span><strong>${esc(ref.title)}</strong><small>Official website \u00b7 rguktrkv.ac.in</small></span></a>`;
+  }
   const d = findDoc(ref.doc);
   if (!d) return "";
   return `<div class="citation group">${tile(d.type === "PDF" ? "file-text" : "notebook-text", "small-icon")}<button class="left fill" data-a="open:${d.id}:${ref.pg}"><span><strong>${esc(d.title)}</strong><small>${esc(d.dept)} · ${d.type === "PDF" ? (ref.pg ? "Page " + ref.pg : "Staff summary") + " · " : ""}${date(d.published)}</small></span></button>${savedButton(d)}</div>`;
 }
-function conversation() {
-  const c = findChat(id);
+function conversation(c = findChat(id)) {
   if (!c) return historyPage();
   return `<div class="conversation"><section class="chat-thread" aria-live="polite">${c.msg
     .map((m) => {
+      const conversational = ["welcome", "social", "gemini_chat"].includes(m.mode);
       const label = {
+        gemini_chat: "Gemini",
+        gemini_profile: "Gemini",
+        profile: "Campus overview",
+        gemini_missing: "Gemini",
+        welcome: "Offline reply",
+        social: "Offline reply",
         excerpt: "Source excerpt",
-        gemini: "Campus notices",
-        overview: "RGUKT RK Valley",
-        hybrid: "Campus notices + AI guidance",
-        general: "General AI guidance (no campus source)",
+        gemini: m.refs.some((ref) => ref.url) ? "Gemini · Official sources" : "Gemini · Campus notices",
         staff: "Campus office",
       }[m.mode];
-      const [campus, guidance] = ["hybrid", "overview"].includes(m.mode)
-        ? m.answer.split("\n\nGeneral guidance (AI)\n")
-        : [m.answer];
       const pending = m.mode === "waiting";
-      return `<div class="user-bubble">${esc(m.q)}</div><div class="assistant"><div class="msg-head"><img src="rgukt.png" alt=""><strong>CampusQ</strong>${label ? `<small>${label}</small>` : ""}</div>
+      return `<div class="user-bubble">${esc(m.q)}</div><div class="assistant"><div class="msg-head"><img src="rgukt.png" alt=""><strong>Campus Mithra</strong>${label ? `<small>${label}</small>` : ""}</div>
  ${
    m.answer
-     ? `<div class="answer">${esc(campus)}</div>
- ${m.mode === "overview" ? '<a href="https://www.rguktrkv.ac.in/Academics.php?view=UGProgramme" target="_blank" rel="noopener noreferrer">RK Valley programme overview</a>' : ""}
+     ? `<div class="answer">${esc(m.answer)}</div>
+ ${["profile", "gemini_profile"].includes(m.mode) ? '<a href="https://www.rguktrkv.ac.in/Academics.php?view=UGProgramme" target="_blank" rel="noopener noreferrer">RK Valley undergraduate programme and campus life</a>' : ""}
  ${m.refs.map(source).join("")}
- ${guidance ? `<h4>General guidance (AI)</h4><div class="answer">${esc(guidance)}</div>` : ""}
- <div class="msg-actions">${icon("copy:" + m.id, "copy", "Copy answer", "xs")}${icon("up:" + m.id, "thumbs-up", "Helpful", "xs " + (m.rating === "up" ? "active" : ""))}${icon("down:" + m.id, "thumbs-down", "Unhelpful", "xs " + (m.rating === "down" ? "active" : ""))}${["general", "hybrid", "overview"].includes(m.mode) || m.rating === "down" ? link("forward:" + m.id, "Ask staff") : ""}</div>`
+ ${["welcome", "gemini_chat"].includes(m.mode) && m === c.msg.at(-1) && scope === "All sources"
+   ? `<div class="chips mt">${["Exam dates", "Library hours", "Hostel outpass"].map((label, i) => chip("ask:" + i, label)).join("")}</div>`
+   : ""}
+ ${conversational ? "" : `<div class="msg-actions">${icon("copy:" + m.id, "copy", "Copy answer", "xs")}${icon("up:" + m.id, "thumbs-up", "Helpful", "xs " + (m.rating === "up" ? "active" : ""))}${icon("down:" + m.id, "thumbs-down", "Unhelpful", "xs " + (m.rating === "down" ? "active" : ""))}${m.mode === "gemini_missing" || m.rating === "down" ? link("forward:" + m.id, "Ask staff") : ""}</div>`}`
      : `<p class="answer">${pending ? "Your question is with the campus office. Open this chat again to see their reply." : m.mode === "outdated" ? "The original source changed or was withdrawn. Please ask again for the latest information." : "I couldn’t find a reliable answer in the available notices."}</p><div class="mt">${pending ? `<span class="pill hold">${ic("clock")} Awaiting staff reply</span>` : action("forward:" + m.id, "Ask the campus office", "messages-square")}</div>`
  }
  </div>`;
@@ -278,7 +283,7 @@ function registry(questions = false) {
       questions ? "Student questions" : "Knowledge base",
       questions
         ? "Review questions that campus notices couldn’t answer."
-        : "Manage the sources CampusQ can use in student answers.",
+        : "Manage the sources Campus Mithra can use in student answers.",
       questions ? "" : action("go:write", "Write a notice", "square-pen"),
     ) +
       `<div class="tools">${search(questions ? "Search questions" : "Search sources")}${select("cat", ["All departments", ...departments], activeCat, "Department")}</div><div class="chips mb">${opts.map((v) => chip("filter:" + v, v, filter === v)).join("")}</div>` +
@@ -310,7 +315,7 @@ function editPage() {
       `<form id="editor" class="stack">${q ? `<div class="card shade"><span class="kicker">Student question</span><h2 style="margin:10px 0">${esc(q.q)}</h2><small>${q.dept} · ${q.count} student${q.count === 1 ? "" : "s"} waiting</small></div>` : editing ? "" : `<div class="switch">${action("go:upload", "Upload PDF", "upload", upload ? "chosen" : "") + action("go:write", "Write notice", "square-pen", !upload ? "chosen" : "")}</div>`}
  ${upload ? `<label id="drop"><input type="file" id="file" accept=".pdf,application/pdf" required>${tile("cloud-upload")}<span id="filename"><b>Choose a PDF</b> or drop it here</span><small>Up to 10 MB · Searchable PDF or scan with OCR enabled.</small></label>` : ""}
  ${field(q ? "Public FAQ title (omit personal details)" : "Title", textField("title", q ? "E.g. E3 exam fee deadline" : "Give this notice a clear title", d?.title || ""))}
- <div class="two">${field("Department", select("dept", departments, d?.dept || q?.dept || "Examinations", "Department"))}${field("Audience", select("audience", q ? ["All students", q.audience] : ["All students", "PUC1 students", "PUC2 students", "E1 students", "E2 students", "E3 students", "E4 students"], d?.audience || q?.audience || "All students", "Audience"))}</div>
+ <div class="two">${field("Department", select("dept", departments, user.branch, "Department"))}${field("Audience", select("audience", q ? ["All students", q.audience] : ["All students", "PUC1 students", "PUC2 students", "E1 students", "E2 students", "E3 students", "E4 students"], d?.audience || q?.audience || "All students", "Audience"))}</div>
  ${field(q ? "Your answer" : upload || d?.type === "PDF" ? "Staff summary (optional)" : "Notice text", area("answer", q ? "Write a clear answer with the relevant dates and next steps…" : upload ? "Summarise the key information from this PDF…" : "Type or paste the official announcement here…", d?.content || ""))}
  ${d?.type === "PDF" ? field("Replace PDF (optional)", '<input type="file" id="file" accept=".pdf,application/pdf">') : ""}
  ${!q ? field("Expiry date (optional)", `<input name="expiry" min="${today}" type="date" value="${d?.expiry || ""}">`) : ""}
@@ -368,10 +373,10 @@ function modal(title, body) {
   dlg.innerHTML = `<div class="bar mb"><h2>${title}</h2>${icon("cancel", "x", "Close")}</div>${body}`;
   dlg.showModal();
 }
-function confirmAction(title, text, a, label) {
+function confirmAction(title, text, a, label, extra = "") {
   modal(
     title,
-    `<p>${text}</p><div class="row mt" style="justify-content:end">${action("cancel", "Cancel") + action(a, label, "", "btn primary")}</div>`,
+    `<p>${text}</p>${extra}<div class="row mt" style="justify-content:end">${action("cancel", "Cancel") + action(a, label, "", "btn primary")}</div>`,
   );
 }
 function filterList() {
@@ -446,7 +451,7 @@ function preview() {
  <article class="card paper"><div class="bar"><div class="group"><img src="rgukt.png" alt="RGUKT" width="28"><div><h3>RGUKT RK Valley</h3><small>${esc(d.dept)}</small></div></div><span class="tag neutral">${d.type} · v${d.version}</span></div><hr class="sep">
  <small>${date(d.published)} · ${d.audience}${d.expiry ? " · Expires " + date(d.expiry) : ""}</small><h1>${esc(d.title)}</h1>
  ${d.file ? `<div class="row mb"><a class="btn" target="_blank" rel="noopener" href="/api/documents/${d.id}/file#page=${sourcePage || 1}">${ic("file-text")} Open original PDF</a>${sourcePage !== null ? link("showall", "View all passages") : ""}</div>` : ""}
- <div class="docbody">${d.type === "PDF" ? sections : `<p>${esc(d.content)}</p>`}</div><hr class="sep"><div class="bar"><small>${d.type === "PDF" ? "Searchable passages · Adjacent excerpts may overlap" : "CampusQ · " + esc(d.dept)}</small>${staff ? status(d) : ""}</div></article>
+ <div class="docbody">${d.type === "PDF" ? sections : `<p>${esc(d.content)}</p>`}</div><hr class="sep"><div class="bar"><small>${d.type === "PDF" ? "Searchable passages · Adjacent excerpts may overlap" : "Campus Mithra · " + esc(d.dept)}</small>${staff ? status(d) : ""}</div></article>
  ${staff ? "" : `<div class="center mt">${action("discuss:" + id, "Ask about this notice", "message-square")}</div>`}`,
     "narrow",
   );
@@ -499,14 +504,14 @@ function analytics() {
      )
      .join("") || "<p>No questions yet.</p>"
  }</div>
- <div class="card mt stack"><h2>Recent feedback</h2>${db.feedback.map((f) => `<div><small>${date(f.day)}</small><p>${esc(f.body)}</p></div>`).join("") || "<p>No feedback yet.</p>"}</div>`,
+ ${user.branch === "Administration" ? `<div class="card mt stack"><h2>Recent feedback</h2>${db.feedback.map((f) => `<div><small>${date(f.day)}</small><p>${esc(f.body)}</p></div>`).join("") || "<p>No feedback yet.</p>"}</div>` : ""}`,
   );
 }
 function signin() {
-  return `<section class="sign-page"><div class="bar">${brand()}</div><div class="sign-wrap"><div class="sign-left"><img src="library.png" class="hero" alt="RGUKT RK Valley"><h1 class="greeting">Welcome to <em>CampusQ</em></h1><p class="greet-sub">Your campus questions, answered.</p></div><form id="login" class="card sign-card stack"><h2>Sign in</h2><p class="muted">Use your student or staff account.</p>
- ${field("Email address", '<input type="email" name="email" autocomplete="username" required placeholder="Your college email">')}
+  return `<section class="sign-page"><div class="bar">${brand()}</div><div class="sign-wrap"><div class="sign-left"><img src="library.png" class="hero" alt="RGUKT RK Valley"><h1 class="greeting">Welcome to <em>Campus Mithra</em></h1><p class="greet-sub">Your campus questions, answered.</p></div><form id="login" class="card sign-card stack"><h2>Sign in</h2><p class="muted">Use your @rguktrkv.ac.in email and Campus Mithra password.</p>
+ ${field("Email address", '<input type="email" name="email" autocomplete="username" required placeholder="name@rguktrkv.ac.in">')}
  ${field("Password", '<input type="password" name="password" autocomplete="current-password" required placeholder="Enter your password">')}
- <button type="submit" class="btn primary grow">Sign in</button><small>Need access? Contact your CampusQ administrator.</small></form></div></section>`;
+ <button type="submit" class="btn primary grow">Sign in</button><small>Need access? Contact your Campus Mithra administrator.</small></form></div></section>`;
 }
 
 // Persistence and navigation. Never store credentials or account data in localStorage.
@@ -558,8 +563,41 @@ function go(path) {
   if (location.hash === "#" + path) return render();
   location.hash = path;
 }
+const loadingNames = {
+  home: "Opening Campus Mithra", chat: "Opening chat", history: "Loading conversations",
+  notices: "Loading notices", saved: "Loading bookmarks", notifications: "Checking updates",
+  dashboard: "Loading dashboard", questions: "Loading questions", documents: "Loading sources",
+  document: "Opening source", notice: "Opening notice", analytics: "Loading analytics",
+  edit: "Opening editor", write: "Opening editor", upload: "Preparing upload", resolve: "Opening question",
+};
+function pageLoader(path) {
+  const main = $("main");
+  if (!main) return;
+  const panel = document.createElement("div");
+  panel.className = "page-loader";
+  panel.setAttribute("role", "status");
+  const rows = path === "chat"
+    ? '<div class="ghost question"></div><div class="ghost reply"></div>'.repeat(2)
+    : '<div class="ghost record"><i></i><i></i></div>'.repeat(4);
+  panel.innerHTML = `<div class="load-caption"><span class="spinner"></span>${loadingNames[path] || "Loading"}</div>
+    <div class="ghosts" aria-hidden="true">${rows}</div>`;
+  main.inert = true;
+  // Keep the current content for fast requests to avoid a flash of placeholders.
+  const timer = setTimeout(() => {
+    main.inert = false;
+    main.prepend(panel);
+  }, 160);
+  return () => {
+    clearTimeout(timer);
+    main.inert = false;
+    panel.remove();
+  };
+}
+let stopPageLoader;
 async function render(refresh = false) {
   const current = ++requestKey;
+  stopPageLoader?.();
+  stopPageLoader = null;
   closePop();
   dlg.close();
   document.body.classList.remove("nav-open");
@@ -591,6 +629,7 @@ async function render(refresh = false) {
     activeCat = "All";
     scope = "All sources";
     pickedFile = null;
+    stopPageLoader = pageLoader(route);
   }
   try {
     if (!refresh) await sync();
@@ -611,7 +650,7 @@ async function render(refresh = false) {
       } else route = staff ? "documents" : "notices";
     }
     if (current !== requestKey) return;
-    document.title = "CampusQ · " + (staff ? "Staff" : "Student") + " portal";
+    document.title = "Campus Mithra · " + (staff ? "Staff" : "Student") + " portal";
     app.innerHTML = shell();
     if (route === "chat") $("main").scrollTop = $("main").scrollHeight;
     if ($("#file")) {
@@ -620,7 +659,15 @@ async function render(refresh = false) {
     }
     if ($("#search")) filterList();
   } catch (err) {
-    if (current === requestKey) toast(err.message);
+    if (current === requestKey) {
+      if ($(".startup")) app.innerHTML = '<p class="center mt">Could not load Campus Mithra. Refresh to retry.</p>';
+      toast(err.message);
+    }
+  } finally {
+    if (current === requestKey) {
+      stopPageLoader?.();
+      stopPageLoader = null;
+    }
   }
 }
 async function updateView() {
@@ -636,35 +683,99 @@ async function updateView() {
   if ($("#askbox") && question) $("#askbox").value = question;
   if ($("main")) $("main").scrollTop = y || 0;
 }
-async function job(work, label = "Saving…") {
+async function job(work, label = "Saving…", button = document.activeElement) {
   if (busy) return;
   busy = true;
   const loader = $("#loading");
-  loader.textContent = label;
-  loader.hidden = false;
+  const inline = button?.matches("button.btn.primary") ? button : null;
+  const previous = inline && Array.from(inline.childNodes);
+  if (inline) {
+    inline.disabled = true;
+    inline.setAttribute("aria-busy", "true");
+    inline.innerHTML = `<span class="spinner"></span>${esc(label)}`;
+  } else {
+    loader.lastElementChild.textContent = label;
+    loader.hidden = false;
+  }
   try {
     await work();
   } catch (e) {
     toast(e.message || "Please try again.");
   } finally {
+    if (inline) {
+      inline.replaceChildren(...previous);
+      inline.removeAttribute("aria-busy");
+      inline.disabled = false;
+    }
     loader.hidden = true;
     busy = false;
   }
 }
 async function ask(q, doc = null) {
-  if (!q.trim()) return $("#askbox")?.focus();
-  await job(async () => {
-    const r = await api("ask", "POST", {
-      q,
-      doc,
-      chat: route === "chat" ? Number(id) : null,
-      scope: scope === "All sources" ? "" : scope,
-    });
-    if (route === "chat" && Number(id) === r.chat) {
-      await sync();
-      await render(true);
-    } else go("chat/" + r.chat);
-  }, "Searching campus notices…");
+  q = q.trim();
+  if (!q) return $("#askbox")?.focus();
+  if (busy) return;
+  busy = true;
+  const current = ++requestKey;
+  const chat = route === "chat" ? Number(id) : null;
+  const selected = scope === "All sources" ? "" : scope;
+  const main = $("main");
+  const wasTyping = document.activeElement === $("#askbox");
+  let sent = false;
+  try {
+    if (!chat) main.innerHTML = conversation({ msg: [] });
+    const box = $("#askbox");
+    box.value = "";
+    box.style.height = "auto";
+    $(".send").disabled = true;
+    $(".chat-thread").insertAdjacentHTML("beforeend", `
+      <div class="user-bubble entering">${esc(q)}</div>
+      <div class="assistant awaiting" role="status" aria-label="Campus Mithra is replying">
+        <div class="msg-head"><img src="rgukt.png" alt=""><strong>Campus Mithra</strong></div>
+        <div class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+      </div>`);
+    main.scrollTop = main.scrollHeight;
+    if (wasTyping) box.focus({ preventScroll: true });
+
+    const r = await api("ask", "POST", { q, doc, chat, scope: selected });
+    sent = true;
+    if (current !== requestKey) return;
+    // The server returns the saved turn and the current metadata for its citations.
+    for (const doc of r.docs) {
+      const existing = findDoc(doc.id);
+      if (existing) Object.assign(existing, doc);
+      else db.docs.unshift(doc);
+    }
+    const thread = findChat(r.chat) || { id: r.chat, title: r.title, msg: [] };
+    thread.day = r.day;
+    thread.msg.push({ id: r.message, q, scope: selected, mode: r.mode,
+                      answer: r.answer, refs: r.refs, rating: "" });
+    db.chats = [thread, ...db.chats.filter((c) => c.id !== r.chat)];
+    today = db.today = r.today;
+    const draft = box.value;
+    const focused = document.activeElement === box;
+    if (!chat) history.pushState(null, "", "#chat/" + r.chat);
+    await render(true);
+    $(".chat-thread .assistant:last-child")?.classList.add("entering");
+    restoreDraft(draft, focused);
+  } catch (err) {
+    if (current !== requestKey) return;
+    const draft = $("#askbox")?.value;
+    await render(true);
+    restoreDraft(draft || (sent ? "" : q), true);
+    toast(sent ? "Question sent. Refresh to see the reply." : err.message);
+  } finally {
+    busy = false;
+  }
+}
+function restoreDraft(text, focus) {
+  const box = $("#askbox");
+  if (!box) return;
+  if (text) {
+    box.value = text;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  if (focus) box.focus({ preventScroll: true });
 }
 async function publish(form) {
   const f = new FormData(form),
@@ -688,23 +799,25 @@ async function publish(form) {
 document.addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = e.target;
+  const submit = e.submitter || f.querySelector('[type="submit"]');
   if (f.id === "login")
     return job(async () => {
       setSession(
         await api("login", "POST", Object.fromEntries(new FormData(f))),
       );
-      await sync();
-      go(staff ? "dashboard" : "home");
-    }, "Signing in…");
+      history.replaceState(null, "", staff ? "#dashboard" : "#home");
+      await render();
+    }, "Signing in…", submit);
   if (f.id === "ask") return ask($("#askbox").value);
   if (f.id === "editor")
-    return job(() => publish(f), "Publishing and indexing…");
+    return job(() => publish(f), route === "resolve" ? "Publishing reply…" :
+      pickedFile ? "Indexing PDF…" : "Publishing…", submit);
   if (f.id === "feedback")
     return job(async () => {
       await api("feedback", "POST", { body: new FormData(f).get("feedback") });
       dlg.close();
       toast("Thank you for the feedback.");
-    });
+    }, "Sending feedback…", submit);
 });
 document.addEventListener("input", (e) => {
   if (e.target.id === "search") filterList();
@@ -734,13 +847,13 @@ document.addEventListener("keydown", (e) => {
     ask(e.target.value);
   }
 });
-function change(path, method = "POST", obj, notice) {
+function change(path, method = "POST", obj, notice, label) {
   return job(async () => {
     await api(path, method, obj);
     dlg.close();
     await updateView();
     if (notice) toast(notice);
-  });
+  }, label);
 }
 document.addEventListener("click", async (e) => {
   let el = e.target.closest("[data-a]");
@@ -840,15 +953,15 @@ document.addEventListener("click", async (e) => {
         "POST",
         {},
         db.saved.includes(d.id) ? "Bookmark removed." : "Notice saved.",
+        db.saved.includes(d.id) ? "Removing bookmark…" : "Saving bookmark…",
       );
       break;
     case "copy": {
       let t =
-        (m.mode === "general" ? "General AI guidance (no campus source)\n" : "") +
         m.answer +
         "\n" +
         m.refs
-          .map((ref) => ref.title + (ref.pg ? " · p. " + ref.pg : ""))
+          .map((ref) => ref.title + (ref.url ? " " + ref.url : "") + (ref.pg ? " · p. " + ref.pg : ""))
           .join("\n");
       try {
         await navigator.clipboard.writeText(t);
@@ -869,34 +982,52 @@ document.addEventListener("click", async (e) => {
         "POST",
         { rating: m.rating === key ? "" : key },
         "Feedback recorded.",
+        "Saving rating…",
       );
       break;
     case "forward":
       confirmAction(
         "Ask the campus office?",
-        "Your question will be visible to staff. Please keep personal details out of it.",
+        "The selected department may publish your question and reply as an FAQ. Leave out personal details.",
         "send:" + v,
         "Send question",
+        field("Send to department", select("recipient", departments,
+          m?.scope || m?.refs?.[0]?.dept || (scope === "All sources" ? "Administration" : scope),
+          "Department")),
       );
       break;
     case "send":
       change(
         "messages/" + v + "/forward",
         "POST",
-        {},
+        { dept: $("#recipient").value },
         "Added to the staff queue.",
+        "Sending question…",
       );
       break;
     case "delete":
+      if (busy) return toast("Wait for the current request to finish.");
+      if (!findChat(v)) return;
       confirmAction(
         "Delete this chat?",
-        "This removes the conversation. Questions already sent to staff stay in their queue.",
+        `This permanently deletes <strong>“${esc(findChat(v).title)}”</strong>. Questions already sent to staff stay in their queue.`,
         "confirmdelete:" + v,
         "Delete chat",
       );
       break;
     case "confirmdelete":
-      change("chats/" + v, "DELETE", undefined, "Chat deleted.");
+      job(async () => {
+        await api("chats/" + v, "DELETE");
+        dlg.close();
+        db.chats = db.chats.filter((chat) => chat.id != v);
+        if (route === "chat" && id == v) {
+          history.replaceState(null, "", "#history");
+          await render(true);
+        } else {
+          await updateView();
+        }
+        toast("Chat deleted.");
+      }, "Deleting chat…", el);
       break;
     case "archive":
       change(
@@ -904,6 +1035,7 @@ document.addEventListener("click", async (e) => {
         "PATCH",
         { archived: live(d) },
         live(d) ? "Notice archived." : "Notice restored.",
+        live(d) ? "Archiving…" : "Restoring…",
       );
       break;
     case "remove":
@@ -915,7 +1047,7 @@ document.addEventListener("click", async (e) => {
       );
       break;
     case "confirmremove":
-      change("documents/" + v, "DELETE", undefined, "Source deleted.");
+      change("documents/" + v, "DELETE", undefined, "Source deleted.", "Deleting source…");
       break;
     case "cancel":
       dlg.close();
@@ -923,7 +1055,7 @@ document.addEventListener("click", async (e) => {
     case "help":
       modal(
         "Help & feedback",
-        `<div class="stack"><p>${staff ? "Add a source to publish a campus notice. Use Student questions to reply to an unresolved question." : "Ask a question, then open the cited notice to check the answer. Bookmark notices to save them."}</p><p class="muted">${generation === "gemini" ? "Gemini receives your question and relevant text for answer generation. " : ""}Avoid entering personal information.</p><form class="stack" id="feedback">${field("Feedback", area("feedback", "What could be easier?"))}<button class="btn primary" type="submit">Send feedback</button></form></div>`,
+        `<div class="stack"><p>${staff ? "Add a source to publish a campus notice. Use Student questions to reply to an unresolved question." : "Ask a question, then open the cited notice to check the answer. Bookmark notices to save them."}</p><p class="muted">${generation === "gemini" ? "Gemini receives your question and relevant notices or official website text. " : ""}Avoid entering personal information.</p><form class="stack" id="feedback">${field("Feedback for Administration", area("feedback", "What could be easier?"))}<button class="btn primary" type="submit">Send feedback</button></form></div>`,
       );
       break;
   }
@@ -938,6 +1070,6 @@ window.addEventListener("pageshow", (e) => {
     await render();
   } catch (e) {
     app.innerHTML =
-      '<p class="center mt">Cannot connect to CampusQ. Start the Flask server and refresh this page.</p>';
+      '<p class="center mt">Cannot connect to Campus Mithra. Start the Flask server and refresh this page.</p>';
   }
 })();

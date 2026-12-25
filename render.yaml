@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: campus-mithra
+    runtime: python
+    plan: free
+    region: frankfurt
+    branch: deploy-campus-mithra
+    autoDeployTrigger: "off"
+    buildCommand: python -m pip install -r requirements.txt
+    startCommand: python run.py serve
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.12"
+      - key: CAMPUS_MITHRA_HOSTED
+        value: "1"
+      - key: HOST
+        value: "0.0.0.0"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.1-flash-lite
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: TOKENIZERS_PARALLELISM
+        value: "false"

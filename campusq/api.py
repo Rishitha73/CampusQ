@@ -6,7 +6,7 @@ import io, hashlib
 from flask import Blueprint, abort, g, jsonify, request, send_file, current_app
 from sqlalchemy import select, delete, func
 from werkzeug.utils import secure_filename
-from . import required
+from . import required, official
 from .models import (
     Document,
     Chunk,
@@ -27,6 +27,7 @@ from .rag import (
     build_index,
     extract_pdf,
     retrieve,
+    conversational_reply,
     generate,
 )
 
@@ -74,6 +75,8 @@ def fetch_document(ident):
     stmt = select(Document).where(Document.id == ident)
     if g.user.role == "student":
         stmt = stmt.where(allowed(g.user))
+    else:
+        stmt = stmt.where(Document.dept == g.user.branch)
     d = g.db.scalar(stmt)
     if d is None:
         abort(404, "Notice unavailable.")
@@ -120,6 +123,9 @@ def serialize_message(m, docs):
     refs = m.refs or []
     mode = m.mode
     answer = m.answer
+    # Old responses may contain uncited advice from before source-only generation.
+    if mode in {"general", "hybrid", "overview"}:
+        mode, answer, refs = "outdated", None, []
     if m.ticket:
         ticket = get_ticket(m.ticket)
         if not ticket.answer:
@@ -142,20 +148,24 @@ def serialize_message(m, docs):
             else:
                 mode = "outdated"
     if any(
-        r["doc"] not in docs or docs[r["doc"]].version != r["version"] for r in refs
+        (r["url"] not in official.URLS if "url" in r else
+         r["doc"] not in docs or docs[r["doc"]].version != r["version"])
+        for r in refs
     ):
         mode = "outdated"
         refs = []
         answer = None
     return dict(
-        id=m.id, q=m.question, rating=m.rating, answer=answer, refs=refs, mode=mode
+        id=m.id, q=m.question, scope=m.scope, rating=m.rating, answer=answer, refs=refs, mode=mode
     )
 
 
 def staff_state():
+    department = g.user.branch
     counts = dict(
         g.db.execute(
-            select(Follower.ticket, func.count()).group_by(Follower.ticket)
+            select(Follower.ticket, func.count()).join(Ticket)
+            .where(Ticket.dept == department).group_by(Follower.ticket)
         ).all()
     )
     questions = [
@@ -168,7 +178,7 @@ def staff_state():
             day=t.created.date().isoformat(),
             answer=t.answer,
         )
-        for t in g.db.scalars(select(Ticket).order_by(Ticket.created.desc()))
+        for t in g.db.scalars(select(Ticket).where(Ticket.dept == department).order_by(Ticket.created.desc()))
     ]
     start = now().date() - timedelta(days=27)
     stats = [
@@ -182,12 +192,16 @@ def staff_state():
         )
         for i in range(28)
     ]
-    for m in g.db.scalars(select(Message).where(Message.created >= start)):
+    for m in g.db.scalars(select(Message).where(
+        Message.created >= start, Message.mode.not_in(("welcome", "social", "gemini_chat"))
+    )):
         index = (m.created.date() - start).days
         if not 0 <= index < len(stats):
             continue
         row = stats[index]
         dept = m.refs[0]["dept"] if m.refs else m.scope or "Other"
+        if dept != department:
+            continue
         row["total"] += 1
         row["answered"] += bool(m.refs)
         row["depts"][dept] = row["depts"].get(dept, 0) + 1
@@ -196,7 +210,7 @@ def staff_state():
     feedback = [
         dict(body=f.body, day=f.created.date().isoformat())
         for f in g.db.scalars(select(Feedback).order_by(Feedback.id.desc()).limit(40))
-    ]
+    ] if department == "Administration" else []
     return dict(questions=questions, stats=stats, feedback=feedback)
 
 
@@ -207,6 +221,8 @@ def state():
     stmt = select(Document).order_by(Document.published.desc())
     if not staff_mode:
         stmt = stmt.where(allowed(g.user))
+    else:
+        stmt = stmt.where(Document.dept == g.user.branch)
     docs = {d.id: d for d in g.db.scalars(stmt)}
     result = dict(
         docs=[display(d) for d in docs.values()],
@@ -301,6 +317,8 @@ def publish(obj, doc=None, ticket=None):
     audience = field(obj, "audience", 32)
     if dept not in DEPTS or audience not in AUDIENCES:
         abort(400, "Choose a listed department and audience.")
+    if dept != g.user.branch:
+        abort(403, "You can publish only for your assigned department.")
     if ticket and (ticket.answer or audience not in ("All students", ticket.audience)):
         abort(409, "Check the question status and audience.")
     expiry = field(obj, "expiry", 10, True) or None
@@ -418,9 +436,13 @@ def ask():
         c = g.db.get(Chat, number(obj["chat"]))
         if not c or c.owner != g.user.id:
             abort(404, "Conversation not found.")
-    passages = retrieve(g.db, g.user, q, scope, doc_id)
+    fallback = conversational_reply(q, g.user.name)
+    previous = None
+    online = current_app.config["OFFICIAL_LOOKUP"]
+    lookup = official.lookup(q) if online and not (fallback or scope or doc_id) else None
+    passages = [] if fallback else retrieve(g.db, g.user, q, scope, doc_id)
     if (
-        not passages
+        not fallback
         and c
         and len(q.split()) <= 7
         and q.lower().startswith(
@@ -435,24 +457,35 @@ def ask():
         )
     ):
         last = g.db.scalar(
-            select(Message).where(Message.chat == c.id).order_by(Message.id.desc())
+            select(Message)
+            .where(Message.chat == c.id, Message.mode.not_in(("welcome", "social", "gemini_chat")))
+            .order_by(Message.id.desc())
         )
-        if last and last.refs and (not doc_id or doc_id == last.refs[0]["doc"]):
+        if last and (not scope or scope == last.scope):
+            previous = last.question
+        if previous and online and not (lookup or scope or doc_id) and last.refs and "url" in last.refs[0]:
+            lookup = official.lookup(previous)
+        if (previous and not passages and last.refs and "doc" in last.refs[0]
+                and (not doc_id or doc_id == last.refs[0]["doc"])):
             passages = retrieve(
                 g.db, g.user, last.question.rstrip("?.! ") + " " + q, scope, last.refs[0]["doc"]
             )
     # Release any database transaction while waiting on an optional external model.
     g.db.commit()
-    ans, refs, mode = generate(q, passages, current_app.config)
-    if refs:
-        visible = dict(
-            g.db.execute(
-                select(Document.id, Document.version).where(
-                    allowed(g.user), Document.id.in_([r["doc"] for r in refs])
-                )
-            ).all()
-        )
-        if any(visible.get(r["doc"]) != r["version"] for r in refs):
+    public = official.passage(lookup, q)
+    if public:
+        passages = [public, *passages[:3]]
+    ans, refs, mode = generate(
+        q, passages, current_app.config, previous=previous, fallback=fallback,
+        scoped=bool(scope or doc_id),
+    )
+    local = [r for r in refs if "doc" in r]
+    visible = {}
+    if local:
+        visible = {d.id: d for d in g.db.scalars(
+            select(Document).where(allowed(g.user), Document.id.in_([r["doc"] for r in local]))
+        )}
+        if any(r["doc"] not in visible or visible[r["doc"]].version != r["version"] for r in local):
             abort(409, "The source changed. Ask again.")
     if not c:
         c = Chat(owner=g.user.id, title=q[:70])
@@ -462,7 +495,9 @@ def ask():
     m = Message(chat=c.id, question=q, scope=scope, mode=mode, answer=ans, refs=refs)
     g.db.add(m)
     g.db.flush()
-    return ok(chat=c.id, message=m.id, mode=mode, answer=ans, refs=refs)
+    return ok(chat=c.id, message=m.id, mode=mode, answer=ans, refs=refs,
+              title=c.title, day=c.updated.date().isoformat(), today=today(),
+              docs=[display(d) for d in visible.values()])
 
 
 @api.delete("/chats/<int:ident>")
@@ -492,7 +527,10 @@ def forward(ident):
     m = message(ident)
     if m.ticket and not get_ticket(m.ticket).answer:
         return ok(id=m.ticket)
-    dept = m.scope or "Other"
+    dept = field(data(), "dept", 80)
+    if dept not in DEPTS:
+        abort(400, "Choose a department to receive your question.")
+    m.scope = dept
     audience = g.user.batch + " students"
     normalized = " ".join(m.question.casefold().split()).rstrip("?.!")
     key = hashlib.sha256(
@@ -519,7 +557,11 @@ def forward(ident):
 @api.post("/questions/<int:ident>/answer")
 @staff
 def answer_ticket(ident):
-    ticket = g.db.scalar(select(Ticket).where(Ticket.id == ident).with_for_update())
+    ticket = g.db.scalar(
+        select(Ticket)
+        .where(Ticket.id == ident, Ticket.dept == g.user.branch)
+        .with_for_update()
+    )
     if not ticket:
         abort(404)
     return publish(data(), ticket=ticket)

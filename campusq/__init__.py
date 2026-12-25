@@ -6,11 +6,12 @@ from functools import wraps
 import os, secrets, re, time, threading
 from pathlib import Path
 
-from flask import Flask, session, g, request, jsonify, abort, send_from_directory
+from flask import Flask, session, g, request, jsonify, abort, send_from_directory, current_app
 from dotenv import load_dotenv
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import generate_password_hash, check_password_hash
 from sqlalchemy import select
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.exc import IntegrityError
 
@@ -39,10 +40,27 @@ def as_user(u):
     )
 
 
+def college_email(email):
+    return len(email) <= 254 and bool(
+        re.fullmatch(r"[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*@rguktrkv\.ac\.in", email)
+    )
+
+
+def authorized_account(user):
+    # The demo officers use a shared password. Keep them local even on session refresh.
+    if current_app.config["HOSTED"] and user.role == "staff" and user.email.startswith("demo."):
+        return False
+    return college_email(user.email) and (
+        user.role == "student" or (user.role == "staff" and user.branch in DEPTS)
+    )
+
+
 def add_user(db, email, password, name, role, batch="", branch=""):
     email = email.lower().strip()
-    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) or len(email) > 254:
-        raise ValueError("Enter a valid email address.")
+    if not college_email(email):
+        raise ValueError("Use your @rguktrkv.ac.in college email.")
+    if role == "staff" and branch not in DEPTS:
+        raise ValueError("Choose a staff department with --department.")
     if not 10 <= len(password) <= 180:
         raise ValueError("Use a password with 10 to 180 characters.")
     if not name.strip() or len(name) > 100 or len(branch) > 50:
@@ -69,6 +87,7 @@ def create_app(settings=None):
     app = Flask(__name__, static_folder=None)
     home = Path(os.getenv("CAMPUSQ_DATA", ROOT / "instance")).resolve()
     app.config.from_mapping(
+        HOSTED=os.getenv("CAMPUS_MITHRA_HOSTED") == "1",
         SECRET_KEY=os.getenv("SECRET_KEY"),
         DATABASE_URL=os.getenv("DATABASE_URL")
         or f"sqlite:///{home.as_posix()}/campusq.db",
@@ -82,6 +101,20 @@ def create_app(settings=None):
         SESSION_COOKIE_NAME="campusq_session",
     )
     app.config.update(settings or {})
+    if app.config["HOSTED"]:
+        if not app.secret_key or len(app.secret_key) < 32:
+            raise ValueError("Set a private SECRET_KEY of at least 32 characters.")
+        url = make_url(app.config["DATABASE_URL"])
+        if url.get_backend_name() not in ("postgres", "postgresql") or not url.host:
+            raise ValueError("Set DATABASE_URL to the hosted PostgreSQL connection.")
+        if url.query.get("sslmode") not in ("require", "verify-ca", "verify-full"):
+            url = url.update_query_dict({"sslmode": "require"})
+        app.config.update(
+            DATABASE_URL=url.render_as_string(hide_password=False),
+            SESSION_COOKIE_SECURE=True,
+            SESSION_COOKIE_NAME="campus_mithra_hosted",
+        )
+    app.config.setdefault("OFFICIAL_LOOKUP", bool(app.config["GEMINI_API_KEY"]) and not app.testing)
     if not app.testing:
         home.mkdir(parents=True, exist_ok=True)
     if not app.secret_key:
@@ -108,7 +141,9 @@ def create_app(settings=None):
             return
         g.db = factory()
         g.user = g.db.get(User, session["id"]) if "id" in session else None
-        if g.user and g.user.revision != session.get("rev"):
+        if g.user and (
+            g.user.revision != session.get("rev") or not authorized_account(g.user)
+        ):
             session.clear()
             g.user = None
         if request.method not in ("GET", "HEAD", "OPTIONS"):
@@ -174,6 +209,10 @@ def create_app(settings=None):
     def index():
         return send_from_directory(ROOT / "frontend", "index.html")
 
+    @app.get("/healthz")
+    def health():
+        return jsonify(status="ok")
+
     @app.get("/<filename>")
     def asset(filename):
         return send_from_directory(ROOT / "frontend", filename)
@@ -184,7 +223,7 @@ def create_app(settings=None):
             user=as_user(g.user) if g.user else None,
             csrf=session.setdefault("csrf", secrets.token_urlsafe(32)),
             day=today(),
-            departments=DEPTS,
+            departments=[g.user.branch] if g.user and g.user.role == "staff" else DEPTS,
             generation="gemini" if app.config["GEMINI_API_KEY"] else "excerpt",
         )
 
@@ -197,9 +236,11 @@ def create_app(settings=None):
         password = str(data.get("password", ""))
         if len(password) > 180:
             abort(400, "Invalid password length.")
+        if not college_email(email):
+            abort(400, "Use your @rguktrkv.ac.in college email.")
         user = g.db.scalar(select(User).where(User.email == email))
         valid = check_password_hash(user.password if user else dummy, password)
-        if not user or not valid:
+        if not user or not valid or not authorized_account(user):
             abort(401, "Incorrect email or password.")
         session.clear()
         session.permanent = True
