@@ -112,8 +112,7 @@ button:hover {
 h1,
 h2,
 h3,
-.bold,
-.brandname {
+.bold {
   font-family: DM, Inter, sans-serif;
   font-weight: 700;
   line-height: 1.22;
@@ -162,7 +161,6 @@ small,
 .chips,
 .search,
 .sendrow,
-.msg-head,
 .quick,
 .btn {
   display: flex;
@@ -388,35 +386,14 @@ select,
   padding: 0 17px;
 }
 .brand {
-  padding: 25px 11px 28px;
-  gap: 13px;
+  padding: 15px 0 18px;
   align-self: flex-start;
-  text-decoration: none;
-  color: var(--ink);
-  flex: none;
+  min-width: 0;
 }
 .brand img {
-  width: 36px;
-  height: 47px;
-  object-fit: contain;
-}
-.rail .brand {
-  padding-inline: 4px;
-  gap: 9px;
-}
-.brandname {
-  white-space: nowrap;
-  font-size: 1.36rem;
-  letter-spacing: -0.058em;
-}
-.brandname span {
-  color: var(--red);
-}
-.brand small {
-  font-size: 0.785rem;
-  letter-spacing: 0.01em;
-  display: block;
-  margin-top: 1px;
+  width: 210px;
+  max-width: 100%;
+  height: auto;
 }
 .newchat {
   min-height: 45px;
@@ -1006,16 +983,9 @@ select {
   from { opacity: 0; transform: translateY(5px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.msg-head {
-  gap: 10px;
-  margin-bottom: 14px;
-}
-.msg-head img {
-  width: 21px;
-}
-.msg-head strong {
-  font: 700 1.09rem DM;
-  letter-spacing: -0.025em;
+.reply-icon {
+  display: block;
+  margin: 0 0 8px -5px;
 }
 .answer {
   line-height: 1.72;
@@ -1369,9 +1339,8 @@ dialog::backdrop {
   margin-top: 32px;
   flex-wrap: wrap;
 }
-.gallery .brand,
-.sign-page .brand {
-  padding-left: 0;
+.sign-page .brand img {
+  width: 240px;
 }
 .tiles {
   display: grid;
@@ -1622,20 +1591,9 @@ dialog::backdrop {
   .sub {
     font-size: 0.915rem;
   }
-  .brand {
-    gap: 9px;
-    padding-top: 19px;
-    padding-bottom: 19px;
-  }
-  .brand img {
-    width: 29px;
-    height: 38px;
-  }
-  .brandname {
-    font-size: 1.34rem;
-  }
-  .brand small {
-    font-size: 0.73rem;
+  .brand img,
+  .sign-page .brand img {
+    width: 180px;
   }
   .conversation {
     padding: 0 16px;
@@ -1819,8 +1777,8 @@ dialog::backdrop {
 }
 
 .minilogo {
-  height: 25px;
-  width: 20px;
+  height: 40px;
+  width: 40px;
   object-fit: contain;
   margin: 0 1px 0 5px;
 }
@@ -1883,8 +1841,8 @@ dialog::backdrop {
   }
   .minilogo {
     margin: 0;
-    width: 17px;
-    height: 22px;
+    width: 32px;
+    height: 32px;
   }
   .top {
     padding: 10px 6px;
@@ -1899,11 +1857,6 @@ dialog::backdrop {
   gap: 12px;
   background: radial-gradient(ellipse at center, var(--soft), white 65%);
 }
-.startup strong {
-  font: 700 1.65rem DM, sans-serif;
-  letter-spacing: -0.05em;
-}
-.startup strong span { color: var(--red); }
 .progress-track {
   width: 140px;
   height: 3px;

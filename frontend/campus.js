@@ -47,7 +47,7 @@ let route = "",
   from = "notices",
   menuButton = null;
 const brand = () =>
-  `<a class="brand" href="#${staff ? "dashboard" : "home"}"><img src="rgukt.png" alt="RGUKT"><span><span class="brandname">Campus <span>Mithra</span></span><small>RGUKT RK Valley</small></span></a>`;
+  `<a class="brand" href="#${staff ? "dashboard" : "home"}"><img src="campus-mithra.png" alt="Campus Mithra, RGUKT RK Valley"></a>`;
 function navitem(target, label, i, active = false, n = 0) {
   return action(
     "go:" + target,
@@ -106,7 +106,7 @@ let db = {},
   requestKey = 0,
   sourcePage = null;
 const footnote = () =>
-  `<div class="note">${generation === "gemini" ? "Gemini receives your messages and matching notices or official pages. Check cited sources." : "Answers use passages from campus notices. Check the cited source."}</div>`;
+  `<div class="note">${generation === "gemini" ? "An external AI service receives your messages and matching notices or official pages. Check cited sources." : "Answers use passages from campus notices. Check the cited source."}</div>`;
 const initials = () =>
   esc(
     user.name
@@ -124,7 +124,7 @@ const identity = () =>
       : [user.batch, user.branch].filter(Boolean).join(" · "),
   );
 const topbar = () =>
-  `<header class="top"><div class="group">${icon("side", "panel-left", "Toggle navigation", "desk")}${icon("side", "menu", "Open navigation", "mini")}<span class="hr desk"></span><img class="mini minilogo" src="rgukt.png" alt="RGUKT"><strong class="role">${staff ? "Staff portal" : "Student portal"}</strong></div><div class="group">${route === "chat" && findChat(id) ? icon("delete:" + id, "trash-2", "Delete chat") : ""}${icon("refresh", "refresh-ccw", "Refresh")}${icon(staff ? "go:questions" : "go:notifications", "bell", "Notifications", (staff ? questionCount() : !db.seen) ? "unread" : "")}${icon("logout", "log-out", "Sign out")}</div></header>`;
+  `<header class="top"><div class="group">${icon("side", "panel-left", "Toggle navigation", "desk")}${icon("side", "menu", "Open navigation", "mini")}<span class="hr desk"></span><img class="mini minilogo" src="emblem.png" alt="Campus Mithra"><strong class="role">${staff ? "Staff portal" : "Student portal"}</strong></div><div class="group">${route === "chat" && findChat(id) ? icon("delete:" + id, "trash-2", "Delete chat") : ""}${icon("refresh", "refresh-ccw", "Refresh")}${icon(staff ? "go:questions" : "go:notifications", "bell", "Notifications", (staff ? questionCount() : !db.seen) ? "unread" : "")}${icon("logout", "log-out", "Sign out")}</div></header>`;
 function source(ref) {
   if (ref.url?.startsWith("https://www.rguktrkv.ac.in/")) {
     return `<a class="citation group" target="_blank" rel="noopener noreferrer" href="${esc(ref.url)}">${tile("book-open", "small-icon")}<span><strong>${esc(ref.title)}</strong><small>Official website \u00b7 rguktrkv.ac.in</small></span></a>`;
@@ -133,24 +133,14 @@ function source(ref) {
   if (!d) return "";
   return `<div class="citation group">${tile(d.type === "PDF" ? "file-text" : "notebook-text", "small-icon")}<button class="left fill" data-a="open:${d.id}:${ref.pg}"><span><strong>${esc(d.title)}</strong><small>${esc(d.dept)} · ${d.type === "PDF" ? (ref.pg ? "Page " + ref.pg : "Staff summary") + " · " : ""}${date(d.published)}</small></span></button>${savedButton(d)}</div>`;
 }
+const replyIcon = '<img class="reply-icon" src="emblem.png" alt="Campus Mithra" width="48" height="48">';
 function conversation(c = findChat(id)) {
   if (!c) return historyPage();
   return `<div class="conversation"><section class="chat-thread" aria-live="polite">${c.msg
     .map((m) => {
       const conversational = ["welcome", "social", "gemini_chat"].includes(m.mode);
-      const label = {
-        gemini_chat: "Gemini",
-        gemini_profile: "Gemini",
-        profile: "Campus overview",
-        gemini_missing: "Gemini",
-        welcome: "Offline reply",
-        social: "Offline reply",
-        excerpt: "Source excerpt",
-        gemini: m.refs.some((ref) => ref.url) ? "Gemini · Official sources" : "Gemini · Campus notices",
-        staff: "Campus office",
-      }[m.mode];
       const pending = m.mode === "waiting";
-      return `<div class="user-bubble">${esc(m.q)}</div><div class="assistant"><div class="msg-head"><img src="rgukt.png" alt=""><strong>Campus Mithra</strong>${label ? `<small>${label}</small>` : ""}</div>
+      return `<div class="user-bubble">${esc(m.q)}</div><div class="assistant">${replyIcon}
  ${
    m.answer
      ? `<div class="answer">${esc(m.answer)}</div>
@@ -731,7 +721,7 @@ async function ask(q, doc = null) {
     $(".chat-thread").insertAdjacentHTML("beforeend", `
       <div class="user-bubble entering">${esc(q)}</div>
       <div class="assistant awaiting" role="status" aria-label="Campus Mithra is replying">
-        <div class="msg-head"><img src="rgukt.png" alt=""><strong>Campus Mithra</strong></div>
+        ${replyIcon}
         <div class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></div>
       </div>`);
     main.scrollTop = main.scrollHeight;
@@ -1055,7 +1045,7 @@ document.addEventListener("click", async (e) => {
     case "help":
       modal(
         "Help & feedback",
-        `<div class="stack"><p>${staff ? "Add a source to publish a campus notice. Use Student questions to reply to an unresolved question." : "Ask a question, then open the cited notice to check the answer. Bookmark notices to save them."}</p><p class="muted">${generation === "gemini" ? "Gemini receives your question and relevant notices or official website text. " : ""}Avoid entering personal information.</p><form class="stack" id="feedback">${field("Feedback for Administration", area("feedback", "What could be easier?"))}<button class="btn primary" type="submit">Send feedback</button></form></div>`,
+        `<div class="stack"><p>${staff ? "Add a source to publish a campus notice. Use Student questions to reply to an unresolved question." : "Ask a question, then open the cited notice to check the answer. Bookmark notices to save them."}</p><p class="muted">${generation === "gemini" ? "An external AI service receives your question and relevant notices or official website text. " : ""}Avoid entering personal information.</p><form class="stack" id="feedback">${field("Feedback for Administration", area("feedback", "What could be easier?"))}<button class="btn primary" type="submit">Send feedback</button></form></div>`,
       );
       break;
   }
